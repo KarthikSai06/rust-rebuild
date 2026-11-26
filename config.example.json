@@ -1,0 +1,10 @@
+{
+  "port": 8762,
+  "pin": "1234",
+  "fps": 60,
+  "jpegQuality": 50,
+  "keyboardProfile": "dell",
+  "typingSpeedFactor": 1.0,
+  "telegramBotToken": "",
+  "telegramChatId": ""
+}

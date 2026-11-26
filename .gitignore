@@ -1,0 +1,26 @@
+# Rust build outputs
+/target/
+
+# Local secrets & TLS certs (contains PIN & Telegram bot token)
+config.json
+certs/
+
+# Logs & temporary test files
+*.log
+test_*.txt
+diag*.txt
+verify*.txt
+cf_test_*.txt
+qr_*.png
+
+# Prebuilt binaries & debug symbols (keep cf-tunnel.exe / interception.dll local)
+*.exe
+*.dll
+*.pdb
+
+# IDE & OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
