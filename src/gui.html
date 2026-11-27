@@ -329,6 +329,11 @@
   }
 
   .qr-mount {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     animation: qrReveal 240ms var(--ease-out) forwards;
   }
 
@@ -979,8 +984,28 @@ let lastWanUrl = null;
 let clearedCount = 0;
 
 function ipc(action, payload = {}) {
+  const msg = JSON.stringify({ action, ...payload });
   if (window.ipc && window.ipc.postMessage) {
-    window.ipc.postMessage(JSON.stringify({ action, ...payload }));
+    window.ipc.postMessage(msg);
+  } else {
+    fetch('/api/action', { method: 'POST', body: msg }).catch(() => {});
+  }
+}
+
+let fetchBusy = false;
+async function fetchState() {
+  if (fetchBusy) return;
+  fetchBusy = true;
+  try {
+    const resp = await fetch('/api/state', { cache: 'no-store' });
+    if (resp.ok) {
+      const snap = await resp.json();
+      window.__onServerState(snap);
+    }
+  } catch (e) {
+    // Wait for next push or tick
+  } finally {
+    fetchBusy = false;
   }
 }
 
@@ -1147,8 +1172,10 @@ function escHtml(s) {
 
 // ── Receive Live State From Rust ──
 window.__onServerState = function(s) {
+  try {
+  if (!s) return;
   state = s;
-  document.getElementById('hdrHost').textContent = s.hostname;
+  document.getElementById('hdrHost').textContent = s.hostname || '--';
   document.getElementById('hdrRes').textContent = `${s.screenWidth} × ${s.screenHeight}`;
   document.getElementById('clientsBadge').textContent = `${s.wsClients} Client${s.wsClients === 1 ? '' : 's'}`;
 
@@ -1234,6 +1261,9 @@ window.__onServerState = function(s) {
     </div>
   `).join('');
   if (atBottom) logBox.scrollTop = logBox.scrollHeight;
+  } catch (err) {
+    console.error('State render error:', err);
+  }
 };
 
 window.__onToast = function(msg) { showToast(msg); };
@@ -1266,9 +1296,18 @@ document.addEventListener('keydown', e => {
   }
 });
 
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) fetchState();
+});
+window.addEventListener('focus', fetchState);
+
 window.addEventListener('DOMContentLoaded', () => {
   positionTabPill('overview');
+  fetchState();
   ipc('init');
+  setInterval(() => {
+    if (!document.hidden) fetchState();
+  }, 1500);
 });
 </script>
 </body>

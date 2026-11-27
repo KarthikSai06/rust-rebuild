@@ -276,13 +276,20 @@ pub fn build_connect_uri(base_url: &str, pin: &str) -> String {
 pub fn build_qr_svg(base_url: &str, pin: &str) -> String {
     let payload = build_connect_uri(base_url, pin);
     match QrCode::with_error_correction_level(payload.as_bytes(), EcLevel::L) {
-        Ok(code) => code
-            .render::<svg::Color>()
-            .min_dimensions(220, 220)
-            .quiet_zone(true)
-            .dark_color(svg::Color("#0F172A"))
-            .light_color(svg::Color("#FFFFFF"))
-            .build(),
+        Ok(code) => {
+            let raw = code
+                .render::<svg::Color>()
+                .min_dimensions(220, 220)
+                .quiet_zone(true)
+                .dark_color(svg::Color("#0F172A"))
+                .light_color(svg::Color("#FFFFFF"))
+                .build();
+            if let Some(pos) = raw.find("<svg") {
+                raw[pos..].to_string()
+            } else {
+                raw
+            }
+        }
         Err(_) => String::new(),
     }
 }

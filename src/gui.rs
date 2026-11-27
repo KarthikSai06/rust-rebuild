@@ -1,10 +1,11 @@
 use anyhow::Result;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::sync::Arc;
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Icon as WindowIcon, WindowBuilder},
 };
 use tray_icon::{
@@ -17,7 +18,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
 };
-use wry::WebViewBuilder;
+use wry::{http, PageLoadEvent, WebViewBuilder};
 
 use crate::{server, telegram, windows_api};
 
@@ -106,8 +107,179 @@ fn eval_json_call(webview: &wry::WebView, fn_name: &str, json_str: &str) {
     let safe = json_str
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
-    let script = format!("window.{} && window.{}({});", fn_name, fn_name, safe);
-    let _ = webview.evaluate_script(&script);
+    let script = format!(
+        "try {{ window.{} && window.{}({}); }} catch (e) {{ console.error(e); }}",
+        fn_name, fn_name, safe
+    );
+    if let Err(e) = webview.evaluate_script(&script) {
+        tracing::warn!("evaluate_script({}) failed: {}", fn_name, e);
+    }
+}
+
+fn handle_gui_action(
+    body: &str,
+    state: &server::AppState,
+    proxy: &EventLoopProxy<GuiEvent>,
+    rt_handle: &tokio::runtime::Handle,
+) {
+    let Ok(val) = serde_json::from_str::<Value>(body) else {
+        return;
+    };
+    let action = val["action"].as_str().unwrap_or("");
+    match action {
+        "init" => {
+            let _ = proxy.send_event(GuiEvent::RefreshState);
+        }
+        "hide_to_tray" => {
+            let _ = proxy.send_event(GuiEvent::Menu(MenuEvent {
+                id: tray_icon::menu::MenuId::new("__hide_window"),
+            }));
+        }
+        "save_config" => {
+            if let Ok(patch) = serde_json::from_value::<server::GuiConfigPatch>(val["patch"].clone()) {
+                match state.apply_gui_config(patch) {
+                    Ok(true) => {
+                        let _ = proxy.send_event(GuiEvent::Toast(
+                            "Saved! Restart app to apply new port.".into(),
+                        ));
+                    }
+                    Ok(false) => {
+                        let _ = proxy.send_event(GuiEvent::Toast("Settings saved & applied".into()));
+                    }
+                    Err(e) => {
+                        let _ = proxy.send_event(GuiEvent::Toast(format!("Save error: {}", e)));
+                    }
+                }
+                let _ = proxy.send_event(GuiEvent::RefreshState);
+            }
+        }
+        "select_monitor" => {
+            let id = val["id"].as_u64().unwrap_or(0) as usize;
+            state.current_monitor.store(id, std::sync::atomic::Ordering::SeqCst);
+            state.force_frame.store(true, std::sync::atomic::Ordering::SeqCst);
+            state.capture_notify.notify_one();
+            let _ = proxy.send_event(GuiEvent::RefreshState);
+        }
+        "restart_tunnel" => {
+            state.tunnel_restart_notify.notify_one();
+            let _ = proxy.send_event(GuiEvent::Toast("Restarting Cloudflare tunnel...".into()));
+        }
+        "copy_text" => {
+            if let Some(txt) = val["text"].as_str() {
+                let txt = txt.to_string();
+                let toast = val["toast"].as_str().unwrap_or("Copied").to_string();
+                let px = proxy.clone();
+                std::thread::spawn(move || {
+                    if windows_api::set_clipboard_text(&txt).is_ok() {
+                        let _ = px.send_event(GuiEvent::Toast(toast));
+                    }
+                });
+            }
+        }
+        "set_autostart" => {
+            let enabled = val["enabled"].as_bool().unwrap_or(false);
+            match windows_api::set_autostart(enabled) {
+                Ok(()) => {
+                    let _ = proxy.send_event(GuiEvent::Toast(if enabled {
+                        "Windows startup enabled (tray mode)".into()
+                    } else {
+                        "Windows startup disabled".into()
+                    }));
+                    let _ = proxy.send_event(GuiEvent::RefreshState);
+                }
+                Err(e) => {
+                    let _ = proxy.send_event(GuiEvent::Toast(format!("Startup update failed: {}", e)));
+                }
+            }
+        }
+        "test_telegram" => {
+            let cfg = state.config.read().unwrap().clone();
+            let px = proxy.clone();
+            rt_handle.spawn(async move {
+                if cfg.telegram_bot_token.is_empty() || cfg.telegram_chat_id.is_empty() {
+                    let _ = px.send_event(GuiEvent::Toast("Enter Bot Token and Chat ID first".into()));
+                    return;
+                }
+                match telegram::send_message(
+                    &cfg.telegram_bot_token,
+                    &cfg.telegram_chat_id,
+                    "RemoteAI test notification succeeded.",
+                )
+                .await
+                {
+                    Ok(()) => {
+                        let _ = px.send_event(GuiEvent::Toast("Telegram test sent!".into()));
+                    }
+                    Err(e) => {
+                        let _ = px.send_event(GuiEvent::Toast(format!("Telegram error: {}", e)));
+                    }
+                }
+            });
+        }
+        "fetch_wda_windows" => {
+            let px = proxy.clone();
+            std::thread::spawn(move || {
+                let wins = windows_api::get_protected_windows();
+                let _ = px.send_event(GuiEvent::WdaWindows(serde_json::json!(wins)));
+            });
+        }
+        "disable_wda" => {
+            let hwnd = val["hwnd"].as_u64().unwrap_or(0);
+            let px = proxy.clone();
+            let st = state.clone();
+            std::thread::spawn(move || {
+                match windows_api::disable_wda(hwnd) {
+                    Ok(msg) => {
+                        st.push_log("INFO", msg.clone());
+                        let _ = px.send_event(GuiEvent::Toast(msg));
+                    }
+                    Err(e) => {
+                        let _ = px.send_event(GuiEvent::Toast(format!("WDA bypass failed: {}", e)));
+                    }
+                }
+                let wins = windows_api::get_protected_windows();
+                let _ = px.send_event(GuiEvent::WdaWindows(serde_json::json!(wins)));
+            });
+        }
+        "test_ocr" => {
+            let monitor = state.current_monitor.load(std::sync::atomic::Ordering::Relaxed);
+            let px = proxy.clone();
+            std::thread::spawn(move || match windows_api::extract_screen_text(monitor) {
+                Ok(items) => {
+                    let preview: String = items
+                        .iter()
+                        .take(25)
+                        .map(|i| i.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let msg = format!("OCR OK: {} word(s)\n\n{}", items.len(), preview);
+                    let _ = px.send_event(GuiEvent::ToolOutput(msg));
+                }
+                Err(e) => {
+                    let _ = px.send_event(GuiEvent::ToolOutput(format!("OCR failed: {}", e)));
+                }
+            });
+        }
+        "test_uia" => {
+            let px = proxy.clone();
+            std::thread::spawn(move || match windows_api::extract_ui_texts(None) {
+                Ok(items) => {
+                    let preview: String = items
+                        .iter()
+                        .take(12)
+                        .map(|i| format!("[{}] {}", i.node_type, i.text))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let msg = format!("UIA OK: {} element(s)\n\n{}", items.len(), preview);
+                    let _ = px.send_event(GuiEvent::ToolOutput(msg));
+                }
+                Err(e) => {
+                    let _ = px.send_event(GuiEvent::ToolOutput(format!("UIA failed: {}", e)));
+                }
+            });
+        }
+        _ => {}
+    }
 }
 
 pub fn run_gui(
@@ -182,176 +354,56 @@ pub fn run_gui(
         .with_icon(tray_icon_img)
         .build()?;
 
+    let state_proto = state.clone();
+    let proxy_proto = proxy.clone();
+    let rt_proto = rt_handle.clone();
+
     let state_ipc = state.clone();
     let proxy_ipc = proxy.clone();
     let rt_ipc = rt_handle.clone();
+
+    let proxy_load = proxy.clone();
     let win_for_ipc = &window;
-    // Clone weak-like hide trigger via proxy or window ref in main loop? Keep IPC clean:
+
     let webview = WebViewBuilder::new()
-        .with_html(UI_HTML)
-        .with_ipc_handler(move |req| {
-            let Ok(val) = serde_json::from_str::<Value>(req.body()) else {
-                return;
-            };
-            let action = val["action"].as_str().unwrap_or("");
-            match action {
-                "init" => {
-                    let _ = proxy_ipc.send_event(GuiEvent::RefreshState);
-                }
-                "hide_to_tray" => {
-                    let _ = proxy_ipc.send_event(GuiEvent::Menu(MenuEvent {
-                        id: tray_icon::menu::MenuId::new("__hide_window"),
-                    }));
-                }
-                "save_config" => {
-                    if let Ok(patch) = serde_json::from_value::<server::GuiConfigPatch>(val["patch"].clone()) {
-                        match state_ipc.apply_gui_config(patch) {
-                            Ok(true) => {
-                                let _ = proxy_ipc.send_event(GuiEvent::Toast(
-                                    "Saved! Restart app to apply new port.".into(),
-                                ));
-                            }
-                            Ok(false) => {
-                                let _ = proxy_ipc.send_event(GuiEvent::Toast(
-                                    "Settings saved & applied".into(),
-                                ));
-                            }
-                            Err(e) => {
-                                let _ = proxy_ipc.send_event(GuiEvent::Toast(format!("Save error: {}", e)));
-                            }
-                        }
-                        let _ = proxy_ipc.send_event(GuiEvent::RefreshState);
-                    }
-                }
-                "select_monitor" => {
-                    let id = val["id"].as_u64().unwrap_or(0) as usize;
-                    state_ipc.current_monitor.store(id, std::sync::atomic::Ordering::SeqCst);
-                    state_ipc.force_frame.store(true, std::sync::atomic::Ordering::SeqCst);
-                    state_ipc.capture_notify.notify_one();
-                    let _ = proxy_ipc.send_event(GuiEvent::RefreshState);
-                }
-                "restart_tunnel" => {
-                    state_ipc.tunnel_restart_notify.notify_one();
-                    let _ = proxy_ipc.send_event(GuiEvent::Toast("Restarting Cloudflare tunnel...".into()));
-                }
-                "copy_text" => {
-                    if let Some(txt) = val["text"].as_str() {
-                        let txt = txt.to_string();
-                        let toast = val["toast"].as_str().unwrap_or("Copied").to_string();
-                        let px = proxy_ipc.clone();
-                        std::thread::spawn(move || {
-                            if windows_api::set_clipboard_text(&txt).is_ok() {
-                                let _ = px.send_event(GuiEvent::Toast(toast));
-                            }
-                        });
-                    }
-                }
-                "set_autostart" => {
-                    let enabled = val["enabled"].as_bool().unwrap_or(false);
-                    match windows_api::set_autostart(enabled) {
-                        Ok(()) => {
-                            let _ = proxy_ipc.send_event(GuiEvent::Toast(if enabled {
-                                "Windows startup enabled (tray mode)".into()
-                            } else {
-                                "Windows startup disabled".into()
-                            }));
-                            let _ = proxy_ipc.send_event(GuiEvent::RefreshState);
-                        }
-                        Err(e) => {
-                            let _ = proxy_ipc.send_event(GuiEvent::Toast(format!("Startup update failed: {}", e)));
-                        }
-                    }
-                }
-                "test_telegram" => {
-                    let cfg = state_ipc.config.read().unwrap().clone();
-                    let px = proxy_ipc.clone();
-                    rt_ipc.spawn(async move {
-                        if cfg.telegram_bot_token.is_empty() || cfg.telegram_chat_id.is_empty() {
-                            let _ = px.send_event(GuiEvent::Toast(
-                                "Enter Bot Token and Chat ID first".into(),
-                            ));
-                            return;
-                        }
-                        match telegram::send_message(
-                            &cfg.telegram_bot_token,
-                            &cfg.telegram_chat_id,
-                            "RemoteAI test notification succeeded.",
-                        )
-                        .await
-                        {
-                            Ok(()) => {
-                                let _ = px.send_event(GuiEvent::Toast("Telegram test sent!".into()));
-                            }
-                            Err(e) => {
-                                let _ = px.send_event(GuiEvent::Toast(format!("Telegram error: {}", e)));
-                            }
-                        }
-                    });
-                }
-                "fetch_wda_windows" => {
-                    let px = proxy_ipc.clone();
-                    std::thread::spawn(move || {
-                        let wins = windows_api::get_protected_windows();
-                        let _ = px.send_event(GuiEvent::WdaWindows(serde_json::json!(wins)));
-                    });
-                }
-                "disable_wda" => {
-                    let hwnd = val["hwnd"].as_u64().unwrap_or(0);
-                    let px = proxy_ipc.clone();
-                    let st = state_ipc.clone();
-                    std::thread::spawn(move || {
-                        match windows_api::disable_wda(hwnd) {
-                            Ok(msg) => {
-                                st.push_log("INFO", msg.clone());
-                                let _ = px.send_event(GuiEvent::Toast(msg));
-                            }
-                            Err(e) => {
-                                let _ = px.send_event(GuiEvent::Toast(format!("WDA bypass failed: {}", e)));
-                            }
-                        }
-                        let wins = windows_api::get_protected_windows();
-                        let _ = px.send_event(GuiEvent::WdaWindows(serde_json::json!(wins)));
-                    });
-                }
-                "test_ocr" => {
-                    let monitor = state_ipc.current_monitor.load(std::sync::atomic::Ordering::Relaxed);
-                    let px = proxy_ipc.clone();
-                    std::thread::spawn(move || match windows_api::extract_screen_text(monitor) {
-                        Ok(items) => {
-                            let preview: String = items
-                                .iter()
-                                .take(25)
-                                .map(|i| i.text.as_str())
-                                .collect::<Vec<_>>()
-                                .join(" ");
-                            let msg = format!("OCR OK: {} word(s)\n\n{}", items.len(), preview);
-                            let _ = px.send_event(GuiEvent::ToolOutput(msg));
-                        }
-                        Err(e) => {
-                            let _ = px.send_event(GuiEvent::ToolOutput(format!("OCR failed: {}", e)));
-                        }
-                    });
-                }
-                "test_uia" => {
-                    let px = proxy_ipc.clone();
-                    std::thread::spawn(move || match windows_api::extract_ui_texts(None) {
-                        Ok(items) => {
-                            let preview: String = items
-                                .iter()
-                                .take(12)
-                                .map(|i| format!("[{}] {}", i.node_type, i.text))
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            let msg = format!("UIA OK: {} element(s)\n\n{}", items.len(), preview);
-                            let _ = px.send_event(GuiEvent::ToolOutput(msg));
-                        }
-                        Err(e) => {
-                            let _ = px.send_event(GuiEvent::ToolOutput(format!("UIA failed: {}", e)));
-                        }
-                    });
-                }
-                _ => {}
+        .with_custom_protocol("remoteai".into(), move |_id, req| {
+            let path = req.uri().path();
+            if path == "/api/state" {
+                let bytes = serde_json::to_vec(&state_proto.snapshot()).unwrap_or_else(|_| b"{}".to_vec());
+                return http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", "application/json; charset=utf-8")
+                    .header("Cache-Control", "no-store")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(Cow::Owned(bytes))
+                    .unwrap_or_else(|_| http::Response::new(Cow::Borrowed(b"{}" as &[u8])));
             }
+            if path == "/api/action" {
+                let body = String::from_utf8_lossy(req.body());
+                handle_gui_action(&body, &state_proto, &proxy_proto, &rt_proto);
+                return http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", "application/json; charset=utf-8")
+                    .header("Cache-Control", "no-store")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(Cow::Borrowed(b"{\"ok\":true}" as &[u8]))
+                    .unwrap_or_else(|_| http::Response::new(Cow::Borrowed(b"{}" as &[u8])));
+            }
+            http::Response::builder()
+                .status(200)
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Cache-Control", "no-store")
+                .body(Cow::Borrowed(UI_HTML.as_bytes()))
+                .unwrap_or_else(|_| http::Response::new(Cow::Borrowed(b"" as &[u8])))
+        })
+        .with_url("remoteai://localhost/")
+        .with_on_page_load_handler(move |event, _url| {
+            if matches!(event, PageLoadEvent::Finished) {
+                let _ = proxy_load.send_event(GuiEvent::RefreshState);
+            }
+        })
+        .with_ipc_handler(move |req| {
+            handle_gui_action(req.body(), &state_ipc, &proxy_ipc, &rt_ipc);
         })
         .build(win_for_ipc)?;
 
