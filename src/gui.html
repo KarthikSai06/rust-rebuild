@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RemoteAI Control Center</title>
+<style>
+  :root {
+    --bg: #f5f7fb;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --surface-3: #e2e8f0;
+    --text: #0f172a;
+    --text-2: #475569;
+    --muted: #64748b;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --blue: #2563eb;
+    --blue-hover: #1d4ed8;
+    --blue-soft: rgba(37, 99, 235, 0.09);
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 26px rgba(15, 23, 42, 0.05);
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Mono", "Consolas", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  input, select, .selectable { -webkit-user-select: text; user-select: text; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background:
+      radial-gradient(900px 420px at 85% -10%, rgba(37, 99, 235, 0.07), transparent 60%),
+      radial-gradient(700px 360px at 10% 105%, rgba(16, 185, 129, 0.05), transparent 55%),
+      var(--bg);
+  }
+
+  /* ── Top Header ── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 24px;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #2563eb, #1d4ed8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ── Segmented Control Tabs (animated indicator) ── */
+  .tabs-wrap {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .tab-pill {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    height: calc(100% - 6px);
+    background: var(--surface);
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 1px rgba(15, 23, 42, 0.04);
+    transition: transform 220ms var(--ease-out), width 220ms var(--ease-out);
+    pointer-events: none;
+  }
+
+  .tab-btn {
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: color 160ms ease, transform 120ms var(--ease-out);
+    white-space: nowrap;
+  }
+
+  .tab-btn.active { color: var(--text); }
+  .tab-btn:active { transform: scale(0.97); }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ── Status Badges ── */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .badge.green { background: var(--green-soft); color: var(--green); border-color: rgba(5, 150, 105, 0.18); }
+  .badge.blue { background: var(--blue-soft); color: var(--blue); border-color: rgba(37, 99, 235, 0.18); }
+  .badge.amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(217, 119, 6, 0.22); }
+  .badge.red { background: var(--red-soft); color: var(--red); border-color: rgba(220, 38, 38, 0.20); }
+  .badge.neutral { background: var(--surface-2); color: var(--text-2); border-color: var(--border); }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    position: relative;
+  }
+
+  .dot.pulse::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    opacity: 0;
+    animation: halo 2.2s var(--ease-out) infinite;
+  }
+
+  @keyframes halo {
+    0% { transform: scale(0.8); opacity: 0.65; }
+    80%, 100% { transform: scale(1.9); opacity: 0; }
+  }
+
+  /* ── Main Scroll Area ── */
+  .content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px 28px;
+  }
+
+  .content::-webkit-scrollbar { width: 8px; }
+  .content::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.14); border-radius: 8px; }
+  .content::-webkit-scrollbar-track { background: transparent; }
+
+  .tab-panel {
+    display: none;
+    max-width: 980px;
+    margin: 0 auto;
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  .tab-panel.active {
+    display: block;
+    animation: panelEnter 200ms var(--ease-out) forwards;
+  }
+
+  @keyframes panelEnter {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Cards & Grids ── */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow-md);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+
+  .card-desc {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 14px;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
+    white-space: nowrap;
+  }
+
+  .btn:active { transform: scale(0.97); }
+  .btn.sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  .btn.primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+  }
+  .btn.danger { color: var(--red); border-color: rgba(220, 38, 38, 0.28); background: var(--red-soft); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled) { background: var(--surface-2); border-color: rgba(15, 23, 42, 0.24); }
+    .btn.primary:hover:not(:disabled) { background: var(--blue-hover); border-color: var(--blue-hover); }
+    .btn.danger:hover:not(:disabled) { background: #fee2e2; }
+    .qr-box:hover { transform: translateY(-2px); border-color: rgba(37, 99, 235, 0.35); }
+  }
+
+  /* ── QR Display ── */
+  .qr-stage {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .qr-box {
+    width: 174px;
+    height: 174px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.03), 0 4px 12px rgba(15, 23, 42, 0.04);
+    cursor: pointer;
+    transition: transform 180ms var(--ease-out), border-color 180ms ease;
+    overflow: hidden;
+  }
+
+  .qr-box svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    shape-rendering: crispEdges;
+  }
+
+  .qr-mount {
+    animation: qrReveal 240ms var(--ease-out) forwards;
+  }
+
+  @keyframes qrReveal {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  .qr-shimmer {
+    width: 100%;
+    height: 100%;
+    border-radius: 10px;
+    background: linear-gradient(110deg, #f1f5f9 8%, #e2e8f0 18%, #f1f5f9 33%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 11.5px;
+    text-align: center;
+    padding: 12px;
+  }
+
+  @keyframes shimmer {
+    to { background-position-x: -200%; }
+  }
+
+  .qr-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .field-chip {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+
+  .field-chip-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+
+  .field-chip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mono-val {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Metrics Row ── */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 15px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .metric-label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .metric-val { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; color: var(--text); }
+  .metric-sub { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+
+  /* ── Monitor Pills ── */
+  .monitor-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .mon-pill {
+    padding: 6px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+
+  .mon-pill:active { transform: scale(0.97); }
+  .mon-pill.active {
+    background: var(--blue-soft);
+    color: var(--blue);
+    border-color: rgba(37, 99, 235, 0.35);
+  }
+
+  /* ── Settings Form ── */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .form-row:last-child { margin-bottom: 0; }
+
+  .label-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .label-val {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--blue);
+    background: var(--blue-soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .input, .select {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .input:focus, .select:focus {
+    background: var(--surface);
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+
+  .input-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--blue);
+    cursor: pointer;
+    height: 6px;
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    background: #cbd5e1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 180ms ease;
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+    transition: transform 200ms var(--ease-out);
+  }
+
+  .switch.on { background: var(--blue); }
+  .switch.on::after { transform: translateX(20px); }
+
+  .save-bar {
+    position: sticky;
+    bottom: 0;
+    margin-top: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  /* ── Tools & Logs Tab ── */
+  .list-box {
+    max-height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .win-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+
+  .log-box {
+    height: 210px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #f8fafc;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .log-line { display: flex; gap: 8px; align-items: baseline; }
+  .log-ts { color: var(--muted); flex-shrink: 0; }
+  .log-lvl { font-weight: 700; flex-shrink: 0; }
+  .log-lvl.INFO { color: var(--blue); }
+  .log-lvl.WARN { color: var(--amber); }
+  .log-lvl.ERROR { color: var(--red); }
+
+  /* ── Toast Notification ── */
+  .toast-wrap {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    pointer-events: none;
+  }
+
+  .toast {
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 18px;
+    border-radius: 999px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+    opacity: 0;
+    transform: translateY(120%);
+    transition: transform 280ms var(--ease-out), opacity 220ms ease;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot.pulse::after { animation: none; }
+    .qr-shimmer { animation: none; }
+    .tab-panel.active { animation: fadeOnly 150ms ease forwards; transform: none; }
+    .tab-pill, .btn, .toast, .switch::after, .qr-box { transition-duration: 0.01ms; }
+    @keyframes fadeOnly { from { opacity: 0; } to { opacity: 1; } }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2.5"></rect>
+          <path d="M8 21h8M12 17v4"></path>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">RemoteAI Control Center</div>
+        <div class="brand-sub">
+          <span id="hdrHost">--</span>
+          <span>&bull;</span>
+          <span id="hdrRes">-- &times; --</span>
+        </div>
+      </div>
+    </div>
+
+    <nav class="tabs-wrap" id="tabsWrap">
+      <div class="tab-pill" id="tabPill"></div>
+      <button class="tab-btn active" data-tab="overview">Overview</button>
+      <button class="tab-btn" data-tab="settings">Settings</button>
+      <button class="tab-btn" data-tab="tools">Tools &amp; Logs</button>
+    </nav>
+
+    <div class="top-actions">
+      <span class="badge green" id="serverBadge"><span class="dot pulse"></span>Online</span>
+      <span class="badge blue" id="clientsBadge">0 Clients</span>
+      <button class="btn sm" onclick="ipc('hide_to_tray')" title="Keep running quietly in System Tray">Hide to Tray</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="content">
+
+    <!-- ── TAB 1: OVERVIEW ── -->
+    <section class="tab-panel active" id="panel-overview">
+      <div class="grid-2">
+        <!-- Local WiFi Card -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Wi-Fi / LAN Connection</div>
+              <div class="card-desc">Scan in the Android app on the same network</div>
+            </div>
+            <span class="badge green"><span class="dot"></span>HTTP + HTTPS</span>
+          </div>
+
+          <div class="qr-stage">
+            <div class="qr-box" id="qrLanBox" onclick="copyText('lanUrl')" title="Click to copy LAN URL">
+              <div class="qr-shimmer">Loading QR...</div>
+            </div>
+            <div class="qr-meta">
+              <div class="field-chip">
+                <div class="field-chip-label">Local Android URL</div>
+                <div class="field-chip-row">
+                  <span class="mono-val selectable" id="lanUrlVal">--</span>
+                  <button class="btn sm" onclick="copyText('lanUrl')">Copy</button>
+                </div>
+              </div>
+              <div class="field-chip">
+                <div class="field-chip-label">HTTPS Alias (Same Port)</div>
+                <div class="field-chip-row">
+                  <span class="mono-val selectable" id="lanHttpsVal">--</span>
+                  <button class="btn sm" onclick="copyText('lanHttps')">Copy</button>
+                </div>
+              </div>
+              <div class="field-chip">
+                <div class="field-chip-label">Access PIN</div>
+                <div class="field-chip-row">
+                  <span class="mono-val selectable" id="pinMasked">••••</span>
+                  <div style="display:flex;gap:4px">
+                    <button class="btn sm" id="pinToggleBtn" onclick="togglePinMask()">Show</button>
+                    <button class="btn sm" onclick="copyText('pin')">Copy</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cloudflare WAN Card -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Cloudflare WAN Tunnel</div>
+              <div class="card-desc">Connect securely from anywhere over the internet</div>
+            </div>
+            <span class="badge amber" id="cfBadge"><span class="dot"></span>Connecting...</span>
+          </div>
+
+          <div class="qr-stage">
+            <div class="qr-box" id="qrWanBox" onclick="copyText('cfUrl')" title="Click to copy Cloudflare URL">
+              <div class="qr-shimmer" id="cfQrPlaceholder">Starting quick tunnel...</div>
+            </div>
+            <div class="qr-meta">
+              <div class="field-chip">
+                <div class="field-chip-label">Public Tunnel URL</div>
+                <div class="field-chip-row">
+                  <span class="mono-val selectable" id="cfUrlVal">Waiting for Cloudflare...</span>
+                  <button class="btn sm" id="cfCopyBtn" onclick="copyText('cfUrl')" disabled>Copy</button>
+                </div>
+              </div>
+              <div class="field-chip">
+                <div class="field-chip-label">Input Driver</div>
+                <div class="field-chip-row">
+                  <span class="mono-val" id="driverText">Checking...</span>
+                  <span class="badge neutral" id="keylogBadge">Keylog Idle</span>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:2px">
+                <button class="btn sm" onclick="ipc('restart_tunnel')">Restart Tunnel</button>
+                <button class="btn sm" onclick="switchTab('settings')">Adjust Settings</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telemetry Row -->
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <div class="metric-label">Stream Pipeline</div>
+          <div class="metric-val" id="mStreamState">Idle</div>
+          <div class="metric-sub" id="mFpsQual">60 FPS &bull; 50% JPEG</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Primary / Active Display</div>
+          <div class="metric-val" id="mDisplayRes">1920 &times; 1080</div>
+          <div class="metric-sub" id="mDisplayCount">1 monitor detected</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Typing Model Speed</div>
+          <div class="metric-val" id="mTypingSpeed">1.0x</div>
+          <div class="metric-sub" id="mWpmEst">Natural (~75 WPM)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Background Mode</div>
+          <div class="metric-val">Tray Ready</div>
+          <div class="metric-sub" id="mAutostartSub">Closing window stays active</div>
+        </div>
+      </div>
+
+      <!-- Active Display Selector Card -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-head" style="margin-bottom:4px">
+          <div>
+            <div class="card-title">Active Capture Display</div>
+            <div class="card-desc">Switch which monitor streams to Android &amp; OCR</div>
+          </div>
+        </div>
+        <div class="monitor-pills" id="monitorPills"></div>
+      </div>
+    </section>
+
+    <!-- ── TAB 2: SETTINGS ── -->
+    <section class="tab-panel" id="panel-settings">
+      <div class="settings-grid">
+        <!-- Server & Streaming Config -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Server &amp; Stream Configuration</div>
+              <div class="card-desc">Adjust connection port, PIN, frame rate, and JPEG quality</div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>Access PIN</span>
+              <button class="btn sm" type="button" onclick="toggleInputReveal('cfgPin', this)">Show</button>
+            </div>
+            <input class="input" id="cfgPin" type="password" placeholder="e.g. 1234">
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>Listening Port (HTTP + HTTPS)</span>
+              <span class="label-val" id="portRestartNote">Default 8762</span>
+            </div>
+            <input class="input" id="cfgPort" type="number" min="1024" max="65534">
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>Target Frame Rate</span>
+              <span class="label-val" id="fpsLabel">60 FPS</span>
+            </div>
+            <input id="cfgFps" type="range" min="1" max="60" oninput="onSliderChange()">
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>JPEG Compression Quality</span>
+              <span class="label-val" id="qualLabel">50%</span>
+            </div>
+            <input id="cfgQuality" type="range" min="10" max="100" oninput="onSliderChange()">
+          </div>
+        </div>
+
+        <!-- Input, Startup & Telegram Config -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Input, Startup &amp; Notifications</div>
+              <div class="card-desc">Customize typing simulation, background launch, and Telegram alerts</div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>Human Typing Speed Factor</span>
+              <span class="label-val" id="speedLabel">1.0x (~75 WPM)</span>
+            </div>
+            <input id="cfgSpeed" type="range" min="0.2" max="3.0" step="0.1" oninput="onSliderChange()">
+          </div>
+
+          <div class="form-row">
+            <div class="label-line"><span>Keyboard Profile</span></div>
+            <select class="select" id="cfgKbProfile">
+              <option value="dell">Dell</option>
+              <option value="logitech">Logitech</option>
+              <option value="microsoft">Microsoft</option>
+              <option value="default">Default</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="switch-row">
+              <div>
+                <div style="font-weight:600;font-size:13px">Run on Windows Startup</div>
+                <div style="font-size:11.5px;color:var(--muted)">Starts minimized quietly in System Tray</div>
+              </div>
+              <button class="switch" id="cfgAutostart" type="button" onclick="toggleAutostart()"></button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-line">
+              <span>Telegram Bot Token</span>
+              <button class="btn sm" type="button" onclick="toggleInputReveal('cfgTgToken', this)">Show</button>
+            </div>
+            <input class="input" id="cfgTgToken" type="password" placeholder="Optional bot token">
+          </div>
+
+          <div class="form-row">
+            <div class="label-line"><span>Telegram Chat ID</span></div>
+            <div class="input-group">
+              <input class="input" id="cfgTgChat" type="text" placeholder="Optional numeric chat ID">
+              <button class="btn sm" type="button" onclick="testTelegram()">Test</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="save-bar">
+        <span style="font-size:12.5px;color:var(--text-2)" id="saveHint">All changes persist directly to <code style="font-family:var(--font-mono)">config.json</code>.</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn" type="button" onclick="resetSettingsForm()">Reset</button>
+          <button class="btn primary" type="button" onclick="saveSettings()">Save &amp; Apply</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── TAB 3: TOOLS & LOGS ── -->
+    <section class="tab-panel" id="panel-tools">
+      <div class="grid-2">
+        <!-- WDA Protected Windows -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">WDA Protected Windows</div>
+              <div class="card-desc">Inspect or bypass Window Display Affinity hooks</div>
+            </div>
+            <button class="btn sm" onclick="ipc('fetch_wda_windows')">Scan</button>
+          </div>
+          <div class="list-box" id="wdaList">
+            <div style="padding:18px;text-align:center;color:var(--muted);font-size:12.5px">Click Scan to list WDA-protected windows.</div>
+          </div>
+        </div>
+
+        <!-- OCR & UIA Quick Verification -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Native OCR &amp; UI Automation</div>
+              <div class="card-desc">Verify built-in Windows.Media.Ocr and COM UIA engines</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:12px">
+            <button class="btn sm" onclick="ipc('test_ocr')">Test Windows OCR</button>
+            <button class="btn sm" onclick="ipc('test_uia')">Test Foreground UIA</button>
+          </div>
+          <div class="list-box selectable" id="toolResultBox" style="padding:10px;font-family:var(--font-mono);font-size:11.5px;color:var(--text-2)">
+            Ready to test native OCR (/screen-text) and UIA (/ui-texts, /ui-tree).
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Logs -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-head" style="margin-bottom:10px">
+          <div>
+            <div class="card-title">Server Activity Log</div>
+            <div class="card-desc">Real-time connections, Cloudflare tunnel, capture &amp; API events</div>
+          </div>
+          <button class="btn sm" onclick="clearLogs()">Clear</button>
+        </div>
+        <div class="log-box selectable" id="logBox"></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="toast-wrap">
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+let state = null;
+let pinVisible = false;
+let settingsDirty = false;
+let activeTab = 'overview';
+let lastWanUrl = null;
+let clearedCount = 0;
+
+function ipc(action, payload = {}) {
+  if (window.ipc && window.ipc.postMessage) {
+    window.ipc.postMessage(JSON.stringify({ action, ...payload }));
+  }
+}
+
+// ── Tab switching with animated sliding pill ──
+function positionTabPill(tabName) {
+  const wrap = document.getElementById('tabsWrap');
+  const pill = document.getElementById('tabPill');
+  const btn = wrap.querySelector(`.tab-btn[data-tab="${tabName}"]`);
+  if (!btn) return;
+  const x = btn.offsetLeft - 3;
+  pill.style.width = btn.offsetWidth + 'px';
+  pill.style.transform = `translateX(${x}px)`;
+}
+
+function switchTab(tabName) {
+  activeTab = tabName;
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === 'panel-' + tabName);
+  });
+  positionTabPill(tabName);
+}
+
+document.querySelectorAll('.tab-btn').forEach(b => {
+  b.addEventListener('click', () => switchTab(b.dataset.tab));
+});
+window.addEventListener('resize', () => positionTabPill(activeTab));
+
+// ── Toast notifications (CSS transition retargets smoothly on rapid clicks) ──
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+}
+
+// ── Settings Dirty Tracking ──
+['cfgPin','cfgPort','cfgFps','cfgQuality','cfgSpeed','cfgKbProfile','cfgTgToken','cfgTgChat'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => { settingsDirty = true; updateSaveHint(); });
+  el.addEventListener('change', () => { settingsDirty = true; updateSaveHint(); });
+});
+
+function updateSaveHint() {
+  const hint = document.getElementById('saveHint');
+  const portInput = Number(document.getElementById('cfgPort').value);
+  if (state && portInput && portInput !== state.port) {
+    hint.textContent = 'Port change saved to config.json — restart app to bind the new port.';
+  } else if (settingsDirty) {
+    hint.textContent = 'Unsaved changes — click Save & Apply to update live server.';
+  } else {
+    hint.textContent = 'All changes persist directly to config.json.';
+  }
+}
+
+function wpmText(factor) {
+  if (factor <= 0.3) return '~250 WPM';
+  if (factor <= 0.6) return '~160 WPM';
+  if (factor <= 1.2) return '~75 WPM';
+  if (factor <= 2.0) return '~40 WPM';
+  return '~20 WPM';
+}
+
+function onSliderChange() {
+  const fps = document.getElementById('cfgFps').value;
+  const q = document.getElementById('cfgQuality').value;
+  const sp = Number(document.getElementById('cfgSpeed').value);
+  document.getElementById('fpsLabel').textContent = fps + ' FPS';
+  document.getElementById('qualLabel').textContent = q + '%';
+  document.getElementById('speedLabel').textContent = sp.toFixed(1) + 'x (' + wpmText(sp) + ')';
+}
+
+function populateSettingsFromState(s) {
+  document.getElementById('cfgPin').value = s.pin || '';
+  document.getElementById('cfgPort').value = s.port || 8762;
+  document.getElementById('cfgFps').value = s.fps || 60;
+  document.getElementById('cfgQuality').value = s.jpegQuality || 50;
+  document.getElementById('cfgSpeed').value = (s.typingSpeedFactor || 1.0).toFixed(1);
+  document.getElementById('cfgKbProfile').value = s.keyboardProfile || 'dell';
+  document.getElementById('cfgTgToken').value = s.telegramBotToken || '';
+  document.getElementById('cfgTgChat').value = s.telegramChatId || '';
+  document.getElementById('cfgAutostart').classList.toggle('on', !!s.autostart);
+  onSliderChange();
+  settingsDirty = false;
+  updateSaveHint();
+}
+
+function resetSettingsForm() {
+  if (state) {
+    populateSettingsFromState(state);
+    showToast('Reverted unsaved changes');
+  }
+}
+
+function saveSettings() {
+  const patch = {
+    pin: document.getElementById('cfgPin').value,
+    port: parseInt(document.getElementById('cfgPort').value, 10) || 8762,
+    fps: parseInt(document.getElementById('cfgFps').value, 10) || 60,
+    jpegQuality: parseInt(document.getElementById('cfgQuality').value, 10) || 50,
+    typingSpeedFactor: parseFloat(document.getElementById('cfgSpeed').value) || 1.0,
+    keyboardProfile: document.getElementById('cfgKbProfile').value,
+    telegramBotToken: document.getElementById('cfgTgToken').value,
+    telegramChatId: document.getElementById('cfgTgChat').value,
+  };
+  settingsDirty = false;
+  ipc('save_config', { patch });
+}
+
+function toggleAutostart() {
+  const sw = document.getElementById('cfgAutostart');
+  const next = !sw.classList.contains('on');
+  sw.classList.toggle('on', next);
+  ipc('set_autostart', { enabled: next });
+}
+
+function testTelegram() {
+  if (settingsDirty) saveSettings();
+  ipc('test_telegram');
+}
+
+function toggleInputReveal(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'Hide' : 'Show';
+}
+
+function togglePinMask() {
+  pinVisible = !pinVisible;
+  renderPin();
+}
+
+function renderPin() {
+  if (!state) return;
+  document.getElementById('pinMasked').textContent = pinVisible ? state.pin : '••••';
+  document.getElementById('pinToggleBtn').textContent = pinVisible ? 'Hide' : 'Show';
+}
+
+function copyText(kind) {
+  if (!state) return;
+  let val = '';
+  let label = '';
+  if (kind === 'lanUrl') { val = state.localHttpUrl; label = 'Local URL copied'; }
+  else if (kind === 'lanHttps') { val = state.localHttpsUrl; label = 'HTTPS URL copied'; }
+  else if (kind === 'cfUrl') { val = state.cloudflareUrl || ''; label = 'Cloudflare URL copied'; }
+  else if (kind === 'pin') { val = state.pin; label = 'PIN copied'; }
+  if (!val) return;
+  ipc('copy_text', { text: val, toast: label });
+}
+
+function clearLogs() {
+  if (state) clearedCount = state.logs.length;
+  document.getElementById('logBox').innerHTML = '';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Receive Live State From Rust ──
+window.__onServerState = function(s) {
+  state = s;
+  document.getElementById('hdrHost').textContent = s.hostname;
+  document.getElementById('hdrRes').textContent = `${s.screenWidth} × ${s.screenHeight}`;
+  document.getElementById('clientsBadge').textContent = `${s.wsClients} Client${s.wsClients === 1 ? '' : 's'}`;
+
+  document.getElementById('lanUrlVal').textContent = s.localHttpUrl;
+  document.getElementById('lanHttpsVal').textContent = s.localHttpsUrl;
+  renderPin();
+
+  // LAN QR
+  const lanBox = document.getElementById('qrLanBox');
+  if (s.qrLanSvg && lanBox.dataset.renderedUrl !== s.localHttpUrl + '|' + s.pin) {
+    lanBox.dataset.renderedUrl = s.localHttpUrl + '|' + s.pin;
+    lanBox.innerHTML = `<div class="qr-mount" style="width:100%;height:100%">${s.qrLanSvg}</div>`;
+  }
+
+  // Cloudflare WAN card
+  const cfBadge = document.getElementById('cfBadge');
+  const cfUrlVal = document.getElementById('cfUrlVal');
+  const cfCopyBtn = document.getElementById('cfCopyBtn');
+  const wanBox = document.getElementById('qrWanBox');
+
+  if (s.cloudflareUrl) {
+    cfBadge.className = 'badge green';
+    cfBadge.innerHTML = '<span class="dot pulse"></span>Connected';
+    cfUrlVal.textContent = s.cloudflareUrl;
+    cfCopyBtn.disabled = false;
+    const key = s.cloudflareUrl + '|' + s.pin;
+    if (s.qrWanSvg && wanBox.dataset.renderedUrl !== key) {
+      wanBox.dataset.renderedUrl = key;
+      wanBox.innerHTML = `<div class="qr-mount" style="width:100%;height:100%">${s.qrWanSvg}</div>`;
+    }
+    lastWanUrl = s.cloudflareUrl;
+  } else {
+    cfCopyBtn.disabled = true;
+    const failed = s.cloudflareStatus.startsWith('Failed') || s.cloudflareStatus.includes('missing');
+    cfBadge.className = failed ? 'badge red' : 'badge amber';
+    cfBadge.innerHTML = `<span class="dot${failed ? '' : ' pulse'}"></span>${escHtml(s.cloudflareStatus)}`;
+    cfUrlVal.textContent = s.cloudflareStatus;
+    if (lastWanUrl !== null || !wanBox.querySelector('.qr-shimmer')) {
+      lastWanUrl = null;
+      wanBox.dataset.renderedUrl = '';
+      wanBox.innerHTML = `<div class="qr-shimmer">${escHtml(s.cloudflareStatus)}</div>`;
+    }
+  }
+
+  // Driver + Keylogger
+  document.getElementById('driverText').textContent = s.interceptionOk ? 'Interception Kernel Driver' : 'SendInput Fallback';
+  const kb = document.getElementById('keylogBadge');
+  kb.className = s.keylogActive ? 'badge red' : 'badge neutral';
+  kb.textContent = s.keylogActive ? 'Recording Keys' : 'Keylog Idle';
+
+  // Metrics
+  document.getElementById('mStreamState').textContent = s.streaming ? 'Live Streaming' : 'Standby';
+  document.getElementById('mFpsQual').textContent = `${s.fps} FPS • ${s.jpegQuality}% JPEG`;
+  document.getElementById('mDisplayRes').textContent = `${s.screenWidth} × ${s.screenHeight}`;
+  document.getElementById('mDisplayCount').textContent = `${s.monitors.length || 1} display(s) detected`;
+  document.getElementById('mTypingSpeed').textContent = `${Number(s.typingSpeedFactor).toFixed(1)}x`;
+  document.getElementById('mWpmEst').textContent = wpmText(Number(s.typingSpeedFactor));
+  document.getElementById('mAutostartSub').textContent = s.autostart ? 'Starts automatically on boot' : 'Closing window keeps tray active';
+  document.getElementById('cfgAutostart').classList.toggle('on', !!s.autostart);
+
+  // Monitors
+  const monWrap = document.getElementById('monitorPills');
+  monWrap.innerHTML = (s.monitors || []).map(m => `
+    <button class="mon-pill ${m.id === s.currentMonitor ? 'active' : ''}" onclick="ipc('select_monitor', { id: ${m.id} })">
+      Display ${m.id + 1}${m.isPrimary ? ' (Primary)' : ''} &bull; ${m.width}&times;${m.height}
+    </button>
+  `).join('');
+
+  // Update settings form only when user is not editing
+  if (!settingsDirty) {
+    populateSettingsFromState(s);
+  }
+
+  // Logs
+  const visibleLogs = (s.logs || []).slice(clearedCount);
+  const logBox = document.getElementById('logBox');
+  const atBottom = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
+  logBox.innerHTML = visibleLogs.map(l => `
+    <div class="log-line">
+      <span class="log-ts">${escHtml(l.ts)}</span>
+      <span class="log-lvl ${l.level}">${l.level}</span>
+      <span>${escHtml(l.message)}</span>
+    </div>
+  `).join('');
+  if (atBottom) logBox.scrollTop = logBox.scrollHeight;
+};
+
+window.__onToast = function(msg) { showToast(msg); };
+
+window.__onWdaWindows = function(windows) {
+  const box = document.getElementById('wdaList');
+  if (!windows || !windows.length) {
+    box.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:12.5px">No WDA-protected windows found.</div>';
+    return;
+  }
+  box.innerHTML = windows.map(w => `
+    <div class="win-item">
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(w.title || '[Untitled]')}</div>
+        <div style="font-size:11px;color:var(--muted);font-family:var(--font-mono)">HWND ${w.hwnd} &bull; ${escHtml(w.class || '')} &bull; aff=${w.affinity}</div>
+      </div>
+      <button class="btn sm danger" onclick="ipc('disable_wda', { hwnd: ${w.hwnd} })">Bypass</button>
+    </div>
+  `).join('');
+};
+
+window.__onToolOutput = function(text) {
+  document.getElementById('toolResultBox').textContent = text;
+};
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && activeTab === 'settings') {
+    e.preventDefault();
+    saveSettings();
+  }
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  positionTabPill('overview');
+  ipc('init');
+});
+</script>
+</body>
+</html>

@@ -29,6 +29,9 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let mut class_buf = [0u16; 256];
     let clen = GetClassNameW(hwnd, &mut class_buf);
     let class_name = String::from_utf16_lossy(&class_buf[..clen as usize]);
+    if class_name == "Progman" {
+        return TRUE;
+    }
 
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));

@@ -14,6 +14,11 @@ pub fn capture_jpeg(monitor_idx: usize, quality: u32) -> Result<Vec<u8>> {
     gdi::capture_jpeg(monitor_idx, quality)
 }
 
+/// Capture raw BGRA32 pixels (width, height, bgra_bytes) for in-memory OCR.
+pub fn capture_raw_bgra(monitor_idx: usize) -> Result<(u32, u32, Vec<u8>)> {
+    gdi::capture_raw_bgra(monitor_idx)
+}
+
 /// List all monitors with their bounds (field names match Android MonitorInfo DTO).
 pub fn list_monitors() -> Vec<MonitorInfo> {
     gdi::list_monitors()

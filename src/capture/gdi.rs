@@ -184,6 +184,18 @@ pub fn capture_jpeg(monitor_idx: usize, quality: u32) -> Result<Vec<u8>> {
     encode_rgb_jpeg(&rgb_buf, w as u32, h as u32, quality)
 }
 
+/// One-shot raw BGRA32 capture (used by native Windows OCR).
+pub fn capture_raw_bgra(monitor_idx: usize) -> Result<(u32, u32, Vec<u8>)> {
+    let (x, y, w, h) = monitor_bounds(monitor_idx)?;
+    let mut bgra = Vec::new();
+    unsafe {
+        capture_raw_bgra_into(x, y, w, h, |bgra_bytes| {
+            bgra = bgra_bytes.to_vec();
+        })?;
+    }
+    Ok((w as u32, h as u32, bgra))
+}
+
 fn encode_rgb_jpeg(rgb: &[u8], w: u32, h: u32, quality: u32) -> Result<Vec<u8>> {
     let mut jpeg_buf = Vec::with_capacity((w * h / 4) as usize);
     let q = quality.clamp(1, 100) as u8;
